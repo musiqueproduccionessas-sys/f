@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Musique · Orden de servicio</title>
+<style>
+  :root{--ink:#17141d;--muted:#6b6577;--line:#e6e2ec;--bg:#f7f6f9;--acc:#5b21b6;--ok:#15803d;--ok-bg:#dcfce7;--bad:#b91c1c;--bad-bg:#fee2e2}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:16px;line-height:1.45}
+  button,input,select,textarea{font:inherit}
+  header{background:var(--ink);color:#fff;padding:14px 18px;font-weight:800;letter-spacing:.04em}
+  header small{display:block;font-weight:500;letter-spacing:0;opacity:.7;font-size:12px}
+  .wrap{max-width:640px;margin:0 auto;padding:18px 14px 60px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+  h1{font-size:21px;margin:0 0 6px} h2{font-size:17px;margin:0 0 10px}
+  .muted{color:var(--muted)} .small{font-size:13px}
+  dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:12px 0 0}
+  dt{color:var(--muted)} dd{margin:0;font-weight:600}
+  .btn{display:block;width:100%;text-align:center;border:1px solid #cfc9d8;background:#fff;color:var(--ink);padding:13px 14px;border-radius:10px;cursor:pointer;font-weight:600;margin-top:10px}
+  .btn.si{background:var(--ok);border-color:var(--ok);color:#fff}
+  .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+  .btn.no{color:var(--bad)}
+  .btn[disabled]{opacity:.55;pointer-events:none}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input,select,textarea{width:100%;padding:11px;border:1px solid #cfc9d8;border-radius:9px;background:#fff;color:var(--ink)}
+  .check{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:14px}
+  .check input{width:20px;height:20px;flex:none;margin-top:2px}
+  .doc{border:1px solid var(--line);border-radius:10px;padding:14px;max-height:55vh;overflow:auto;font-size:13.5px;background:#fff}
+  .doc p{text-align:left;margin:0 0 8px} .doc ol,.doc ul{padding-left:20px;margin:0 0 8px} .doc li{margin-bottom:4px}
+  .doc .doc-titulo{text-align:center;font-weight:700} .doc .doc-sub{text-align:center;font-weight:700;margin-bottom:10px}
+  .doc .clausula{font-weight:700;margin-top:10px} .doc .vacio{color:var(--muted);font-style:italic}
+  .doc table.firmas{width:100%;margin-top:14px;font-size:12px} .doc .firma-col{width:50%;vertical-align:top;padding-right:8px}
+  .doc .firma-rol{font-weight:700} .doc .firma-img{height:30px} .doc .firma-linea{border-top:1px solid #999;font-size:11px;color:var(--muted)}
+  .pad{border:2px dashed #b9b1c6;border-radius:12px;background:#fff;touch-action:none;width:100%;height:180px;display:block}
+  .pad-row{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+  .link{background:none;border:0;color:var(--acc);text-decoration:underline;cursor:pointer;padding:0;font-size:14px}
+  .estado{padding:14px;border-radius:12px;font-weight:600}
+  .estado.ok{background:var(--ok-bg);color:#14532d} .estado.bad{background:var(--bad-bg);color:#7f1d1d} .estado.info{background:#ede9fe;color:#3b0764}
+  table.det{width:100%;border-collapse:collapse;margin-top:10px;font-size:15px}
+  table.det td{padding:7px 2px;border-bottom:1px solid var(--line)} table.det td.n{text-align:right;white-space:nowrap;font-weight:600}
+  table.det tr.t td{border-top:2px solid var(--ink);border-bottom:0;font-weight:800}
+  .err{color:var(--bad);font-size:14px;margin-top:8px;min-height:1em}
+  .hide{display:none!important}
+</style>
+</head>
+<body>
+<header>MUSIQUE<small>Gestión de Personal</small></header>
+<div class="wrap" id="app"><p class="muted">Cargando tu orden…</p></div>
+
+<script>
+// Dirección de la aplicación de Musique (Google Apps Script)
+const API = 'https://script.google.com/macros/s/AKfycbwzwr_7gSi46qjZZN98PQBxNzdhkZleKgWtNEDUZr3NuMXa0bUKFMErzoPYyoWDfbG_/exec';
+const TOKEN = (new URLSearchParams(location.search).get('t') || '').replace(/[^a-f0-9]/gi, '').slice(0, 40);
+let INFO = null;
+
+async function call(accion, a1, a2) {
+  const data = accion === 'firmarOT' || accion === 'firmarCobro' || accion === 'responderNo' || accion === 'descargarPdf' ? a2 : undefined;
+  let r;
+  try {
+    r = await fetch(API, {
+      method: 'POST', credentials: 'omit', redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ accion: accion, token: a1, data: data })
+    });
+  } catch (e) { throw new Error('No hay conexión. Revisa tu internet e inténtalo de nuevo.'); }
+  let j;
+  try { j = await r.json(); } catch (e) { throw new Error('El servicio no respondió bien. Inténtalo de nuevo en un momento.'); }
+  if (!j.ok) throw new Error(j.error || 'Ocurrió un error.');
+  return j.data;
+}
+function el(tag, attrs) {
+  const n = document.createElement(tag);
+  if (attrs) Object.keys(attrs).forEach(function (k) {
+    const v = attrs[k];
+    if (v === null || v === undefined || v === false) return;
+    if (k === 'class') n.className = v;
+    else if (k.indexOf('on') === 0) n.addEventListener(k.slice(2), v);
+    else if (k === 'value') n.value = v;
+    else n.setAttribute(k, v === true ? '' : v);
+  });
+  for (let i = 2; i < arguments.length; i++) add(n, arguments[i]);
+  return n;
+}
+function add(n, k) {
+  if (k === null || k === undefined || k === false) return;
+  if (Array.isArray(k)) { k.forEach(function (x) { add(n, x); }); return; }
+  n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+}
+function campo(lbl, input) { return el('div', null, el('label', null, lbl), input); }
+function app() { const a = document.getElementById('app'); a.innerHTML = ''; window.scrollTo(0, 0); return a; }
+
+function crearPad(canvas) {
+  const ctx = canvas.getContext('2d');
+  let dib = false, vacio = true, last = null;
+  function ajustar() {
+    const r = canvas.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    canvas.width = r.width * d; canvas.height = r.height * d;
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, r.width, r.height);
+    ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+    vacio = true;
+  }
+  function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  canvas.addEventListener('pointerdown', function (e) { e.preventDefault(); dib = true; last = pos(e); canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!dib) return; e.preventDefault();
+    const p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; vacio = false;
+  });
+  ['pointerup', 'pointercancel'].forEach(function (ev) { canvas.addEventListener(ev, function () { dib = false; }); });
+  setTimeout(ajustar, 0);
+  return { limpiar: ajustar, vacio: function () { return vacio; }, png: function () { return canvas.toDataURL('image/png'); } };
+}
+
+function resumen(i) {
+  return el('dl', null,
+    el('dt', null, 'Evento'), el('dd', null, i.evento),
+    el('dt', null, 'Fecha'), el('dd', null, i.fecha),
+    el('dt', null, 'Lugar'), el('dd', null, i.lugar),
+    el('dt', null, 'Rol'), el('dd', null, i.cargo),
+    el('dt', null, 'Tarifa'), el('dd', null, i.tarifaTxt + ' COP'),
+    el('dt', null, 'Orden No.'), el('dd', null, i.otNum));
+}
+
+function botonDescarga(tipo, texto) {
+  const b = el('button', { class: 'btn' }, texto);
+  b.addEventListener('click', async function () {
+    b.disabled = true;
+    try {
+      const r = await call('descargarPdf', TOKEN, tipo);
+      const bytes = atob(r.base64), arr = new Uint8Array(bytes.length);
+      for (let k = 0; k < bytes.length; k++) arr[k] = bytes.charCodeAt(k);
+      const url = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' }));
+      const a = el('a', { href: url, download: r.nombre }); document.body.append(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    } catch (e) { alert(e.message); }
+    b.disabled = false;
+  });
+  return b;
+}
+
+async function cargar() {
+  try { INFO = await call('verOrden', TOKEN); }
+  catch (e) { app().append(el('div', { class: 'card' }, el('div', { class: 'estado bad' }, e.message))); return; }
+  pintar();
+}
+
+function pintar() {
+  const i = INFO, a = app();
+  const saludo = el('div', { class: 'card' }, el('h1', null, 'Hola, ' + i.nombre), el('div', { class: 'muted' }, 'Orden de servicio de ' + i.marca), resumen(i));
+  if (i.estado === 'PENDIENTE' || i.estado === 'ENVIADA') {
+    a.append(saludo, el('div', { class: 'card' },
+      el('h2', null, '¿Confirmas tu asistencia y la tarifa?'),
+      el('button', { class: 'btn si', onclick: vistaFirmaOT }, 'SÍ, acepto y voy a firmar'),
+      el('button', { class: 'btn no', onclick: vistaNo }, 'NO puedo asistir')));
+  } else if (i.estado === 'RECHAZADA') {
+    a.append(saludo, el('div', { class: 'estado bad' }, 'Registramos que no puedes asistir a este evento. Gracias por avisar.'));
+  } else if (i.estado === 'FIRMADA') {
+    a.append(saludo, el('div', { class: 'estado info' }, 'Firmaste tu orden el ' + i.otFirmadaEn + '. ' + i.marca + ' la revisará y aprobará; te avisaremos por WhatsApp.'));
+  } else if (i.estado === 'APROBADA') {
+    a.append(saludo, el('div', { class: 'card' }, el('div', { class: 'estado ok' }, 'Tu orden de servicio está aprobada.'),
+      i.tieneOtPdf ? botonDescarga('ot', 'Descargar mi orden (PDF)') : null));
+  } else if (i.estado === 'COBRO_LISTO') {
+    vistaCobro(a);
+  } else if (i.estado === 'COBRO_FIRMADO') {
+    a.append(saludo, el('div', { class: 'card' }, el('div', { class: 'estado ok' }, 'Tu cuenta de cobro fue firmada y enviada a ' + i.marca + '. ¡Gracias!'),
+      i.tieneOtPdf ? botonDescarga('ot', 'Descargar mi orden (PDF)') : null,
+      i.tieneCcPdf ? botonDescarga('cobro', 'Descargar mi cuenta de cobro (PDF)') : null));
+  }
+}
+
+function vistaNo() {
+  const a = app();
+  const motivo = el('textarea', { placeholder: 'Opcional: cuéntanos el motivo' });
+  const err = el('div', { class: 'err' });
+  const b = el('button', { class: 'btn no' }, 'Confirmar que NO puedo asistir');
+  b.addEventListener('click', async function () {
+    b.disabled = true; err.textContent = '';
+    try { await call('responderNo', TOKEN, motivo.value); INFO.estado = 'RECHAZADA'; pintar(); }
+    catch (e) { err.textContent = e.message; b.disabled = false; }
+  });
+  a.append(el('div', { class: 'card' }, el('h2', null, 'No puedo asistir'), el('p', { class: 'muted' }, INFO.evento + ' · ' + INFO.fecha),
+    motivo, b, err, el('button', { class: 'btn', onclick: pintar }, 'Volver')));
+}
+
+function vistaFirmaOT() {
+  const i = INFO, a = app();
+  const doc = el('div', { class: 'doc' }); doc.innerHTML = i.otHtml; // HTML generado y escapado en el servidor
+  const nombre = el('input', { value: i.nombre, autocomplete: 'name' });
+  const cedula = el('input', { value: i.cedula, inputmode: 'numeric', placeholder: 'Sin puntos' });
+  const ciudad = el('input', { value: i.ciudad });
+  const acepta = el('input', { type: 'checkbox' });
+  const canvas = el('canvas', { class: 'pad' });
+  const err = el('div', { class: 'err' });
+  const b = el('button', { class: 'btn si' }, 'Firmar orden de servicio');
+  a.append(
+    el('div', { class: 'card' }, el('h2', null, 'Lee tu orden de servicio'), el('p', { class: 'small muted' }, 'Desliza para leerla completa.'), doc),
+    el('div', { class: 'card' }, el('h2', null, 'Tus datos'), campo('Nombre completo (como en la cédula)', nombre), campo('Número de cédula', cedula), campo('Ciudad de domicilio', ciudad),
+      el('label', { class: 'check' }, acepta, el('span', null, 'Leí la orden de servicio No. ' + i.otNum + ', acepto sus términos y la tarifa de ' + i.tarifaTxt + ' COP, y firmo electrónicamente.'))),
+    el('div', { class: 'card' }, el('h2', null, 'Tu firma'), el('p', { class: 'small muted' }, 'Firma con el dedo dentro del recuadro.'), canvas,
+      el('div', { class: 'pad-row' }, el('span', { class: 'small muted' }, nombre.value), el('button', { class: 'link', onclick: function () { pad.limpiar(); } }, 'Borrar firma')),
+      b, err, el('button', { class: 'btn', onclick: pintar }, 'Volver')));
+  const pad = crearPad(canvas);
+  b.addEventListener('click', async function () {
+    err.textContent = '';
+    if (!acepta.checked) { err.textContent = 'Marca la casilla para aceptar los términos.'; return; }
+    if (pad.vacio()) { err.textContent = 'Dibuja tu firma en el recuadro.'; return; }
+    b.disabled = true; b.textContent = 'Firmando…';
+    try {
+      await call('firmarOT', TOKEN, { nombre: nombre.value, cedula: cedula.value, ciudad: ciudad.value, acepta: true, firma: pad.png(), dispositivo: navigator.userAgent });
+      await cargar();
+    } catch (e) { err.textContent = e.message; b.disabled = false; b.textContent = 'Firmar orden de servicio'; }
+  });
+}
+
+function vistaCobro(a) {
+  const i = INFO, c = i.cobro, d = c.datos;
+  const filas = [el('tr', null, el('td', null, 'Tarifa acordada (OT ' + i.otNum + ')'), el('td', { class: 'n' }, c.tarifaTxt))];
+  if (c.adicionalTxt) filas.push(el('tr', null, el('td', null, 'Adicional' + (c.conceptoAdicional ? ': ' + c.conceptoAdicional : '')), el('td', { class: 'n' }, '+ ' + c.adicionalTxt)));
+  if (c.descuentoTxt) filas.push(el('tr', null, el('td', null, 'Descuento' + (c.conceptoDescuento ? ': ' + c.conceptoDescuento : '')), el('td', { class: 'n' }, '- ' + c.descuentoTxt)));
+  filas.push(el('tr', { class: 't' }, el('td', null, 'TOTAL'), el('td', { class: 'n' }, c.totalTxt)));
+
+  const banco = el('input', { value: d.banco }), tipo = el('select', null,
+    ['de ahorros', 'corriente'].map(function (t) { return el('option', { value: t, selected: d.tipoCuenta === t }, t === 'de ahorros' ? 'Ahorros' : 'Corriente'); }));
+  const numero = el('input', { value: d.numeroCuenta, inputmode: 'numeric' });
+  const dir = el('input', { value: d.direccion, autocomplete: 'street-address' });
+  const tel = el('input', { value: d.telefono, inputmode: 'tel' });
+  const correo = el('input', { value: d.correo, type: 'email', autocomplete: 'email' });
+  const acepta = el('input', { type: 'checkbox' });
+  const canvas = el('canvas', { class: 'pad' });
+  const err = el('div', { class: 'err' });
+  const b = el('button', { class: 'btn pri' }, 'Firmar cuenta de cobro');
+  a.append(
+    el('div', { class: 'card' }, el('h1', null, 'Cuenta de cobro No. ' + c.ccNum), el('div', { class: 'muted' }, i.evento + ' · ' + i.fecha),
+      el('table', { class: 'det' }, filas), el('p', { class: 'small muted' }, c.totalLetras)),
+    el('div', { class: 'card' }, el('h2', null, 'Datos para el pago'),
+      campo('Banco', banco), campo('Tipo de cuenta', tipo), campo('Número de cuenta', numero),
+      campo('Dirección', dir), campo('Teléfono de contacto', tel), campo('Correo (opcional)', correo),
+      el('label', { class: 'check' }, acepta, el('span', null, c.decreto))),
+    el('div', { class: 'card' }, el('h2', null, 'Tu firma'), canvas,
+      el('div', { class: 'pad-row' }, el('span'), el('button', { class: 'link', onclick: function () { pad.limpiar(); } }, 'Borrar firma')),
+      b, err, i.tieneOtPdf ? botonDescarga('ot', 'Descargar mi orden (PDF)') : null));
+  const pad = crearPad(canvas);
+  b.addEventListener('click', async function () {
+    err.textContent = '';
+    if (!acepta.checked) { err.textContent = 'Marca la casilla de la declaración.'; return; }
+    if (pad.vacio()) { err.textContent = 'Dibuja tu firma en el recuadro.'; return; }
+    b.disabled = true; b.textContent = 'Firmando…';
+    try {
+      await call('firmarCobro', TOKEN, { banco: banco.value, tipoCuenta: tipo.value, numeroCuenta: numero.value, direccion: dir.value, telefono: tel.value, correo: correo.value, acepta: true, firma: pad.png(), dispositivo: navigator.userAgent });
+      await cargar();
+    } catch (e) { err.textContent = e.message; b.disabled = false; b.textContent = 'Firmar cuenta de cobro'; }
+  });
+}
+
+if (!/^[a-f0-9]{24}$/.test(TOKEN)) { app().append(el('div', { class: 'card' }, el('div', { class: 'estado bad' }, 'Enlace no válido. Comunícate con Musique.'))); }
+else cargar();
+</script>
+</body>
+</html>
