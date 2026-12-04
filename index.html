@@ -41,6 +41,7 @@
   table.det{width:100%;border-collapse:collapse;margin-top:10px;font-size:15px}
   table.det td{padding:7px 2px;border-bottom:1px solid var(--line)} table.det td.n{text-align:right;white-space:nowrap;font-weight:600}
   table.det tr.t td{border-top:2px solid var(--ink);border-bottom:0;font-weight:800}
+  .sub{background:#faf9fc;border:1px dashed #d8d2e2;border-radius:10px;padding:2px 12px 12px;margin-top:8px}
   .err{color:var(--bad);font-size:14px;margin-top:8px;min-height:1em}
   .hide{display:none!important}
 </style>
@@ -131,7 +132,7 @@ function botonDescarga(tipo, texto) {
       const r = await call('descargarPdf', TOKEN, tipo);
       const bytes = atob(r.base64), arr = new Uint8Array(bytes.length);
       for (let k = 0; k < bytes.length; k++) arr[k] = bytes.charCodeAt(k);
-      const url = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' }));
+      const url = URL.createObjectURL(new Blob([arr], { type: r.mime || 'application/pdf' }));
       const a = el('a', { href: url, download: r.nombre }); document.body.append(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
     } catch (e) { alert(e.message); }
@@ -163,8 +164,22 @@ function pintar() {
       i.tieneOtPdf ? botonDescarga('ot', 'Descargar mi orden (PDF)') : null));
   } else if (i.estado === 'COBRO_LISTO') {
     vistaCobro(a);
+  } else if (i.estado === 'COBRO_RECHAZADO') {
+    a.append(el('div', { class: 'card' }, el('div', { class: 'estado bad' }, 'Tu cuenta de cobro No. ' + i.ccNum + ' necesita corrección.'),
+      el('p', null, el('b', null, 'Motivo: '), i.rechazoMotivo), el('p', { class: 'small muted' }, 'Corrige lo necesario abajo y vuelve a firmar.')));
+    vistaCobro(a);
   } else if (i.estado === 'COBRO_FIRMADO') {
-    a.append(saludo, el('div', { class: 'card' }, el('div', { class: 'estado ok' }, 'Tu cuenta de cobro fue firmada y enviada a ' + i.marca + '. ¡Gracias!'),
+    a.append(saludo, el('div', { class: 'card' }, el('div', { class: 'estado info' }, 'Tu cuenta de cobro por ' + i.totalTxt + ' COP fue enviada a ' + i.marca + '. La revisaremos y te avisaremos por WhatsApp.'),
+      i.tieneOtPdf ? botonDescarga('ot', 'Descargar mi orden (PDF)') : null,
+      i.tieneCcPdf ? botonDescarga('cobro', 'Descargar mi cuenta de cobro (PDF)') : null));
+  } else if (i.estado === 'COBRO_APROBADO') {
+    a.append(saludo, el('div', { class: 'card' }, el('div', { class: 'estado ok' }, 'Tu cuenta de cobro por ' + i.totalTxt + ' COP fue aprobada.'),
+      el('p', null, 'Fecha de pago programada: ', el('b', null, i.fechaPagoTxt)),
+      i.tieneOtPdf ? botonDescarga('ot', 'Descargar mi orden (PDF)') : null,
+      i.tieneCcPdf ? botonDescarga('cobro', 'Descargar mi cuenta de cobro (PDF)') : null));
+  } else if (i.estado === 'PAGADO') {
+    a.append(saludo, el('div', { class: 'card' }, el('div', { class: 'estado ok' }, 'Pago realizado: ' + i.totalTxt + ' COP el ' + i.fechaPagoRealTxt + '. ¡Gracias por tu trabajo!'),
+      i.tieneSoporte ? botonDescarga('soporte', 'Descargar soporte de pago') : null,
       i.tieneOtPdf ? botonDescarga('ot', 'Descargar mi orden (PDF)') : null,
       i.tieneCcPdf ? botonDescarga('cobro', 'Descargar mi cuenta de cobro (PDF)') : null));
   }
@@ -216,14 +231,44 @@ function vistaFirmaOT() {
 
 function vistaCobro(a) {
   const i = INFO, c = i.cobro, d = c.datos;
-  const filas = [el('tr', null, el('td', null, 'Tarifa acordada (OT ' + i.otNum + ')'), el('td', { class: 'n' }, c.tarifaTxt))];
-  if (c.adicionalTxt) filas.push(el('tr', null, el('td', null, 'Adicional' + (c.conceptoAdicional ? ': ' + c.conceptoAdicional : '')), el('td', { class: 'n' }, '+ ' + c.adicionalTxt)));
-  if (c.descuentoTxt) filas.push(el('tr', null, el('td', null, 'Descuento' + (c.conceptoDescuento ? ': ' + c.conceptoDescuento : '')), el('td', { class: 'n' }, '- ' + c.descuentoTxt)));
-  filas.push(el('tr', { class: 't' }, el('td', null, 'TOTAL'), el('td', { class: 'n' }, c.totalTxt)));
+  const num = function (v) { return Number(String(v || '').replace(/[^\d]/g, '')) || 0; };
+  const cop = function (n) { return '$' + String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
 
-  const banco = el('input', { value: d.banco }), tipo = el('select', null,
-    ['de ahorros', 'corriente'].map(function (t) { return el('option', { value: t, selected: d.tipoCuenta === t }, t === 'de ahorros' ? 'Ahorros' : 'Corriente'); }));
-  const numero = el('input', { value: d.numeroCuenta, inputmode: 'numeric' });
+  // Novedades: adicional y/o descuento reportados por la persona
+  const chkAd = el('input', { type: 'checkbox' }), valAd = el('input', { inputmode: 'numeric', placeholder: 'Ej: 50000' }),
+    motAd = el('input', { placeholder: 'Ej: hora extra de desmonte' });
+  const chkDe = el('input', { type: 'checkbox' }), valDe = el('input', { inputmode: 'numeric', placeholder: 'Ej: 20000' }),
+    motDe = el('input', { placeholder: 'Ej: anticipo recibido' });
+  const boxAd = el('div', { class: 'sub hide' }, campo('Valor del adicional (COP) *', valAd), campo('¿Por qué? *', motAd));
+  const boxDe = el('div', { class: 'sub hide' }, campo('Valor del descuento (COP) *', valDe), campo('¿Por qué? *', motDe));
+  const tabla = el('table', { class: 'det' });
+  const letras = el('p', { class: 'small muted' });
+  function recalc() {
+    tabla.innerHTML = '';
+    let total = c.tarifa;
+    const filas = [['Tarifa firmada (OT ' + i.otNum + ')', '', c.tarifa]];
+    c.lineas.forEach(function (l) { filas.push([l.concepto, l.tipo, l.valor]); total += l.tipo === '+' ? l.valor : -l.valor; });
+    if (chkAd.checked && num(valAd.value)) { filas.push(['Adicional: ' + (motAd.value.trim() || '(escribe el motivo)'), '+', num(valAd.value)]); total += num(valAd.value); }
+    if (chkDe.checked && num(valDe.value)) { filas.push(['Descuento: ' + (motDe.value.trim() || '(escribe el motivo)'), '-', num(valDe.value)]); total -= num(valDe.value); }
+    filas.forEach(function (f) { tabla.append(el('tr', null, el('td', null, f[0]), el('td', { class: 'n' }, (f[1] ? f[1] + ' ' : '') + cop(f[2])))); });
+    tabla.append(el('tr', { class: 't' }, el('td', null, 'TOTAL A COBRAR'), el('td', { class: 'n' }, cop(total))));
+    letras.textContent = (!chkAd.checked && !chkDe.checked && !c.lineas.length) ? 'Sin adicionales ni descuentos: se cobra la tarifa firmada.' : '';
+    return total;
+  }
+  chkAd.addEventListener('change', function () { boxAd.classList.toggle('hide', !chkAd.checked); recalc(); });
+  chkDe.addEventListener('change', function () { boxDe.classList.toggle('hide', !chkDe.checked); recalc(); });
+  [valAd, motAd, valDe, motDe].forEach(function (x) { x.addEventListener('input', recalc); });
+
+  // Datos bancarios (obligatorios)
+  const banco = el('select', null, c.bancos.map(function (b) { return el('option', { value: b, selected: b === d.banco }, b); }));
+  const bancoOtro = el('input', { placeholder: 'Nombre del banco' });
+  const boxOtro = el('div', { class: 'hide' }, campo('¿Cuál banco? *', bancoOtro));
+  if (d.banco && c.bancos.indexOf(d.banco) < 0) { banco.value = 'Otro'; bancoOtro.value = d.banco; boxOtro.classList.remove('hide'); }
+  banco.addEventListener('change', function () { boxOtro.classList.toggle('hide', banco.value !== 'Otro'); });
+  const tipo = el('select', null, c.tiposCuenta.map(function (t) { return el('option', { value: t, selected: t === d.tipoCuenta }, t); }));
+  const numero = el('input', { value: d.numeroCuenta, inputmode: 'numeric', placeholder: 'Sin espacios' });
+  const titular = el('input', { value: d.titular, autocomplete: 'name' });
+  const ccTitular = el('input', { value: d.ccTitular, inputmode: 'numeric', placeholder: 'Sin puntos' });
   const dir = el('input', { value: d.direccion, autocomplete: 'street-address' });
   const tel = el('input', { value: d.telefono, inputmode: 'tel' });
   const correo = el('input', { value: d.correo, type: 'email', autocomplete: 'email' });
@@ -232,23 +277,47 @@ function vistaCobro(a) {
   const err = el('div', { class: 'err' });
   const b = el('button', { class: 'btn pri' }, 'Firmar cuenta de cobro');
   a.append(
-    el('div', { class: 'card' }, el('h1', null, 'Cuenta de cobro No. ' + c.ccNum), el('div', { class: 'muted' }, i.evento + ' · ' + i.fecha),
-      el('table', { class: 'det' }, filas), el('p', { class: 'small muted' }, c.totalLetras)),
-    el('div', { class: 'card' }, el('h2', null, 'Datos para el pago'),
-      campo('Banco', banco), campo('Tipo de cuenta', tipo), campo('Número de cuenta', numero),
-      campo('Dirección', dir), campo('Teléfono de contacto', tel), campo('Correo (opcional)', correo),
+    el('div', { class: 'card' }, el('h1', null, 'Cuenta de cobro No. ' + c.ccNum), el('div', { class: 'muted' }, i.evento + ' · ' + i.fecha), tabla, letras),
+    el('div', { class: 'card' }, el('h2', null, '¿Hubo algún adicional o descuento?'),
+      el('p', { class: 'small muted' }, 'Si no marcas ninguna opción, se cobra la tarifa que firmaste en la orden de servicio.'),
+      el('label', { class: 'check' }, chkAd, el('span', null, 'Tengo un adicional')), boxAd,
+      el('label', { class: 'check' }, chkDe, el('span', null, 'Tengo un descuento')), boxDe),
+    el('div', { class: 'card' }, el('h2', null, 'Datos de la cuenta para el pago'),
+      campo('Banco *', banco), boxOtro, campo('Tipo de cuenta *', tipo), campo('Número de cuenta *', numero),
+      campo('Nombre completo del titular de la cuenta *', titular), campo('Cédula del titular *', ccTitular)),
+    el('div', { class: 'card' }, el('h2', null, 'Tus datos de contacto'),
+      campo('Dirección *', dir), campo('Teléfono de contacto *', tel), campo('Correo (opcional)', correo),
       el('label', { class: 'check' }, acepta, el('span', null, c.decreto))),
     el('div', { class: 'card' }, el('h2', null, 'Tu firma'), canvas,
       el('div', { class: 'pad-row' }, el('span'), el('button', { class: 'link', onclick: function () { pad.limpiar(); } }, 'Borrar firma')),
       b, err, i.tieneOtPdf ? botonDescarga('ot', 'Descargar mi orden (PDF)') : null));
+  const pv = c.prev || {};
+  if (pv.adicional) { chkAd.checked = true; valAd.value = String(pv.adicional); motAd.value = pv.motivoAdicional; boxAd.classList.remove('hide'); }
+  if (pv.descuento) { chkDe.checked = true; valDe.value = String(pv.descuento); motDe.value = pv.motivoDescuento; boxDe.classList.remove('hide'); }
+  recalc();
   const pad = crearPad(canvas);
   b.addEventListener('click', async function () {
     err.textContent = '';
+    const total = recalc();
+    if (chkAd.checked && (!num(valAd.value) || motAd.value.trim().length < 3)) { err.textContent = 'Escribe el valor y el motivo del adicional.'; return; }
+    if (chkDe.checked && (!num(valDe.value) || motDe.value.trim().length < 3)) { err.textContent = 'Escribe el valor y el motivo del descuento.'; return; }
+    if (total <= 0) { err.textContent = 'El total a cobrar debe ser mayor que cero.'; return; }
+    const nombreBanco = banco.value === 'Otro' ? bancoOtro.value.trim() : banco.value;
+    if (!nombreBanco) { err.textContent = 'Escribe el nombre del banco.'; return; }
+    if (num(numero.value) === 0 || numero.value.replace(/[^\d]/g, '').length < 5) { err.textContent = 'Escribe el número de cuenta.'; return; }
+    if (titular.value.trim().length < 5) { err.textContent = 'Escribe el nombre completo del titular de la cuenta.'; return; }
+    if (ccTitular.value.replace(/[^\d]/g, '').length < 5) { err.textContent = 'Escribe la cédula del titular de la cuenta.'; return; }
+    if (!dir.value.trim() || !tel.value.trim()) { err.textContent = 'Completa dirección y teléfono de contacto.'; return; }
     if (!acepta.checked) { err.textContent = 'Marca la casilla de la declaración.'; return; }
     if (pad.vacio()) { err.textContent = 'Dibuja tu firma en el recuadro.'; return; }
     b.disabled = true; b.textContent = 'Firmando…';
     try {
-      await call('firmarCobro', TOKEN, { banco: banco.value, tipoCuenta: tipo.value, numeroCuenta: numero.value, direccion: dir.value, telefono: tel.value, correo: correo.value, acepta: true, firma: pad.png(), dispositivo: navigator.userAgent });
+      await call('firmarCobro', TOKEN, {
+        adicional: chkAd.checked ? num(valAd.value) : 0, motivoAdicional: chkAd.checked ? motAd.value.trim() : '',
+        descuento: chkDe.checked ? num(valDe.value) : 0, motivoDescuento: chkDe.checked ? motDe.value.trim() : '',
+        banco: nombreBanco, tipoCuenta: tipo.value, numeroCuenta: numero.value, titular: titular.value, ccTitular: ccTitular.value,
+        direccion: dir.value, telefono: tel.value, correo: correo.value, acepta: true, firma: pad.png(), dispositivo: navigator.userAgent
+      });
       await cargar();
     } catch (e) { err.textContent = e.message; b.disabled = false; b.textContent = 'Firmar cuenta de cobro'; }
   });
