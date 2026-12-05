@@ -183,6 +183,11 @@ function pintar() {
       i.tieneOtPdf ? botonDescarga('ot', 'Descargar mi orden (PDF)') : null,
       i.tieneCcPdf ? botonDescarga('cobro', 'Descargar mi cuenta de cobro (PDF)') : null));
   }
+  if (i.grupoWa && /^https:\/\/chat\.whatsapp\.com\//.test(i.grupoWa)) {
+    a.append(el('div', { class: 'card' }, el('h2', null, 'Grupo de WhatsApp del evento'),
+      el('p', { class: 'small muted' }, 'Únete al grupo para recibir la información del montaje, horarios y novedades de ' + i.evento + '.'),
+      el('a', { class: 'btn si', href: i.grupoWa, target: '_blank', rel: 'noopener', style: 'text-decoration:none' }, 'Unirme al grupo del evento')));
+  }
 }
 
 function vistaNo() {
